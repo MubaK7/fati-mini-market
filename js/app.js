@@ -50,6 +50,8 @@
 
     importPreview: null,
     importResult: null,
+    justRegistered: false,
+    prefillLoginUsername: '',
     isSaving: false
   };
 
@@ -2477,15 +2479,6 @@
       '</div>';
 
     bindBackToMore();
-
-    var changePassBtn = document.getElementById('btn-change-password');
-    if (changePassBtn) {
-      changePassBtn.addEventListener('click', openChangePasswordModal);
-    }
-    var logoutLockBtn = document.getElementById('btn-logout-lock');
-    if (logoutLockBtn) {
-      logoutLockBtn.addEventListener('click', lockShopSession);
-    }
   }
 
   function lockShopSession() {
@@ -2609,28 +2602,33 @@
         showToast(locErr(res.error), 'error');
         return;
       }
-      Auth.setSessionUnlocked(res.state, true);
+      Auth.setSessionUnlocked(res.state, false);
+      ui.justRegistered = true;
+      ui.prefillLoginUsername = res.owner.usernameDisplay;
       commitState(res.state).then(function () {
-        showToast(t('authToastRegistered', { name: res.owner.fullName }), 'success');
+        showToast(t('authToastRegistered'), 'success');
         render();
-        if (!state.settings.initialized) {
-          openWelcomeModal();
-        }
       });
     });
   }
 
   function renderAuthLogin(container) {
+    var registeredBanner = ui.justRegistered && state.auth && state.auth.owner
+      ? '<div class="banner banner-success">' + esc(t('authRegisteredBanner', { name: state.auth.owner.fullName })) + '</div>'
+      : '';
+    var prefillUser = ui.prefillLoginUsername || '';
+
     container.innerHTML =
       '<div class="auth-card">' +
       renderAuthHeaderBar() +
       '<h1 class="page-title" style="margin-bottom:4px">' + esc(t('authLoginTitle')) + '</h1>' +
       '<p class="page-subtitle" style="margin-bottom:16px">' + esc(t('authLoginSubtitle')) + '</p>' +
+      registeredBanner +
 
       '<form id="auth-login-form" novalidate>' +
       '<div class="form-group">' +
       '<label class="form-label" for="login-username">' + esc(t('authUsernameLabel')) + '</label>' +
-      '<input id="login-username" type="text" class="input" autocomplete="username" placeholder="' + esc(t('authUsernamePlaceholder')) + '" />' +
+      '<input id="login-username" type="text" class="input" autocomplete="username" value="' + esc(prefillUser) + '" placeholder="' + esc(t('authUsernamePlaceholder')) + '" />' +
       '</div>' +
 
       '<div class="form-group">' +
@@ -2662,6 +2660,8 @@
         return;
       }
       Auth.setSessionUnlocked(state, true);
+      ui.justRegistered = false;
+      ui.prefillLoginUsername = '';
       showToast(t('authToastLoggedIn', { name: res.owner.fullName }), 'success');
       render();
       if (!state.settings.initialized) {
