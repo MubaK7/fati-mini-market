@@ -2,6 +2,7 @@
   'use strict';
 
   var Ledger = window.FatiLedger;
+  var Auth = window.FatiAuth;
   var DemoData = window.FatiDemoData;
   var Storage = window.FatiStorage;
   var Excel = window.FatiExcel;
@@ -390,6 +391,7 @@
         : '') +
       '<button type="button" class="icon-btn" id="lang-toggle-btn" style="font-size:0.9rem;font-weight:700" aria-label="' + esc(langAria) + '" title="' + esc(langAria) + '">' + esc(langNextShort) + '</button>' +
       '<button type="button" class="icon-btn" id="theme-toggle-btn" aria-label="' + esc(themeLabel) + '" title="' + esc(themeLabel) + '">' + themeIcon + '</button>' +
+      '<button type="button" class="btn btn-sm btn-secondary" id="dash-lock-btn" style="min-height:48px" aria-label="' + esc(t('lockShopAria')) + '">' + esc(t('lockShopBtn')) + '</button>' +
       '</div>' +
       '</header>' +
 
@@ -466,6 +468,9 @@
       var next = Ledger.clone(state);
       next.settings.language = lang() === 'am' ? 'en' : 'am';
       commitState(next).then(render);
+    });
+    document.getElementById('dash-lock-btn').addEventListener('click', function () {
+      lockShopSession();
     });
 
     var exPill = document.getElementById('dash-example-pill');
@@ -1973,6 +1978,15 @@
 
     bindBackToMore();
 
+    var changePassBtn = document.getElementById('btn-change-password');
+    if (changePassBtn) {
+      changePassBtn.addEventListener('click', openChangePasswordModal);
+    }
+    var logoutLockBtn = document.getElementById('btn-logout-lock');
+    if (logoutLockBtn) {
+      logoutLockBtn.addEventListener('click', lockShopSession);
+    }
+
     var pBtns = container.querySelectorAll('[data-prof-p]');
     for (var i = 0; i < pBtns.length; i++) {
       pBtns[i].addEventListener('click', function () {
@@ -2125,6 +2139,15 @@
 
     bindBackToMore();
 
+    var changePassBtn = document.getElementById('btn-change-password');
+    if (changePassBtn) {
+      changePassBtn.addEventListener('click', openChangePasswordModal);
+    }
+    var logoutLockBtn = document.getElementById('btn-logout-lock');
+    if (logoutLockBtn) {
+      logoutLockBtn.addEventListener('click', lockShopSession);
+    }
+
     document.getElementById('download-template-btn').addEventListener('click', function () {
       Excel.downloadTemplate();
       showToast(t('toastTemplateDownloaded'), 'success');
@@ -2245,6 +2268,21 @@
       renderSubHeader(t('settingsTitle'), t('settingsSubtitle')) +
       '<div class="stack-md">' +
 
+      (Auth.hasOwnerAccount(state)
+        ? '<div class="card">' +
+          '<h2 class="card-title">' + esc(t('accountCardTitle')) + '</h2>' +
+          '<p style="color:var(--text-muted);margin:6px 0 12px">' +
+          esc(t('accountOwnerInfo', {
+            name: state.auth.owner.fullName,
+            username: state.auth.owner.usernameDisplay
+          })) +
+          '</p>' +
+          '<div class="stack-sm">' +
+          '<button type="button" class="btn btn-secondary btn-full" id="btn-change-password">' + esc(t('changePasswordBtn')) + '</button>' +
+          '<button type="button" class="btn btn-danger-outline btn-full" id="btn-logout-lock">' + esc(t('logoutNowBtn')) + '</button>' +
+          '</div></div>'
+        : '') +
+
       '<div class="card">' +
       '<h2 class="card-title">' + esc(t('shopDetailsTitle')) + '</h2>' +
       '<div class="form-group" style="margin-top:12px">' +
@@ -2316,6 +2354,15 @@
 
     bindBackToMore();
 
+    var changePassBtn = document.getElementById('btn-change-password');
+    if (changePassBtn) {
+      changePassBtn.addEventListener('click', openChangePasswordModal);
+    }
+    var logoutLockBtn = document.getElementById('btn-logout-lock');
+    if (logoutLockBtn) {
+      logoutLockBtn.addEventListener('click', lockShopSession);
+    }
+
     var curSel = document.getElementById('set-currency');
     var customWrap = document.getElementById('custom-cur-wrap');
     curSel.addEventListener('change', function () {
@@ -2371,6 +2418,10 @@
             confirmText: t('restoreConfirmBtn'),
             danger: true,
             onConfirm: function () {
+              if (!Auth.hasOwnerAccount(check.state) && Auth.hasOwnerAccount(state)) {
+                check.state.auth = Ledger.clone(state.auth);
+              }
+              Auth.setSessionUnlocked(check.state, true);
               commitState(check.state).then(function () {
                 ui.sellCart = [];
                 showToast(t('toastBackupRestored'), 'success');
@@ -2400,6 +2451,8 @@
           var demo = DemoData.buildDemoState(Ledger.toLocalDateKey());
           demo.settings.theme = state.settings.theme;
           demo.settings.language = lang();
+          demo.settings.shopName = state.settings.shopName;
+          demo.auth = Ledger.clone(state.auth);
           commitState(demo).then(function () {
             ui.sellCart = [];
             showToast(t('toastDemoLoaded'), 'success');
@@ -2424,14 +2477,293 @@
       '</div>';
 
     bindBackToMore();
+
+    var changePassBtn = document.getElementById('btn-change-password');
+    if (changePassBtn) {
+      changePassBtn.addEventListener('click', openChangePasswordModal);
+    }
+    var logoutLockBtn = document.getElementById('btn-logout-lock');
+    if (logoutLockBtn) {
+      logoutLockBtn.addEventListener('click', lockShopSession);
+    }
+  }
+
+  function lockShopSession() {
+    Auth.setSessionUnlocked(state, false);
+    ui.sellCart = [];
+    ui.route = 'home';
+    showToast(t('authToastLocked'), 'success');
+    render();
+  }
+
+  function bindPasswordToggle(btnId, inputId) {
+    var btn = document.getElementById(btnId);
+    var input = document.getElementById(inputId);
+    if (!btn || !input) return;
+    btn.addEventListener('click', function () {
+      var isHidden = input.type === 'password';
+      input.type = isHidden ? 'text' : 'password';
+      btn.textContent = isHidden ? t('authHidePass') : t('authShowPass');
+    });
+  }
+
+  function renderAuthHeaderBar() {
+    var curLang = lang();
+    var langNextShort = curLang === 'am' ? 'EN' : 'አማ';
+    var langAria = curLang === 'am' ? t('switchLangToEn') : t('switchLangToAm');
+    var themeIcon = state.settings.theme === 'dark' ? '☀' : '🌙';
+    var themeLabel = state.settings.theme === 'dark' ? t('switchToLight') : t('switchToDark');
+
+    return (
+      '<div class="auth-top-bar">' +
+      '<div class="auth-brand">' +
+      '<div class="auth-brand-mark" aria-hidden="true">FM</div>' +
+      '<div>' +
+      '<div class="brand-title">' + esc(state.settings.shopName || t('appTitleDefault')) + '</div>' +
+      '<div class="brand-sub">' + esc(t('dailyShopTracker')) + '</div>' +
+      '</div></div>' +
+      '<div class="header-actions">' +
+      '<button type="button" class="icon-btn" id="auth-lang-btn" style="font-size:0.9rem;font-weight:700" aria-label="' + esc(langAria) + '">' + esc(langNextShort) + '</button>' +
+      '<button type="button" class="icon-btn" id="auth-theme-btn" aria-label="' + esc(themeLabel) + '">' + themeIcon + '</button>' +
+      '</div></div>'
+    );
+  }
+
+  function bindAuthHeaderBar() {
+    var langBtn = document.getElementById('auth-lang-btn');
+    var themeBtn = document.getElementById('auth-theme-btn');
+    if (langBtn) {
+      langBtn.addEventListener('click', function () {
+        var next = Ledger.clone(state);
+        next.settings.language = lang() === 'am' ? 'en' : 'am';
+        commitState(next).then(render);
+      });
+    }
+    if (themeBtn) {
+      themeBtn.addEventListener('click', function () {
+        var next = Ledger.clone(state);
+        next.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
+        commitState(next).then(render);
+      });
+    }
+  }
+
+  function renderAuthRegister(container) {
+    container.innerHTML =
+      '<div class="auth-card">' +
+      renderAuthHeaderBar() +
+      '<h1 class="page-title" style="margin-bottom:4px">' + esc(t('authRegisterTitle')) + '</h1>' +
+      '<p class="page-subtitle" style="margin-bottom:14px">' + esc(t('authRegisterSubtitle')) + '</p>' +
+      (state.settings.initialized
+        ? '<div class="banner banner-info">' + esc(t('authExistingProtectNote')) + '</div>'
+        : '') +
+      '<form id="auth-register-form" novalidate>' +
+      '<div class="form-group">' +
+      '<label class="form-label" for="reg-fullname">' + esc(t('authFullNameLabel')) + '</label>' +
+      '<input id="reg-fullname" type="text" class="input" autocomplete="name" placeholder="' + esc(t('authFullNamePlaceholder')) + '" />' +
+      '</div>' +
+
+      '<div class="form-group">' +
+      '<label class="form-label" for="reg-shopname">' + esc(t('shopNameLabel')) + '</label>' +
+      '<input id="reg-shopname" type="text" class="input" value="' + esc(state.settings.shopName || t('appTitleDefault')) + '" />' +
+      '</div>' +
+
+      '<div class="form-group">' +
+      '<label class="form-label" for="reg-username">' + esc(t('authUsernameLabel')) + '</label>' +
+      '<input id="reg-username" type="text" class="input" autocomplete="username" placeholder="' + esc(t('authUsernamePlaceholder')) + '" />' +
+      '</div>' +
+
+      '<div class="form-group">' +
+      '<label class="form-label" for="reg-password">' + esc(t('authPasswordLabel')) + '</label>' +
+      '<div class="password-wrap">' +
+      '<input id="reg-password" type="password" class="input" autocomplete="new-password" />' +
+      '<button type="button" class="password-toggle-btn" id="reg-pass-toggle">' + esc(t('authShowPass')) + '</button>' +
+      '</div></div>' +
+
+      '<div class="form-group">' +
+      '<label class="form-label" for="reg-confirm">' + esc(t('authConfirmPasswordLabel')) + '</label>' +
+      '<div class="password-wrap">' +
+      '<input id="reg-confirm" type="password" class="input" autocomplete="new-password" />' +
+      '<button type="button" class="password-toggle-btn" id="reg-confirm-toggle">' + esc(t('authShowPass')) + '</button>' +
+      '</div></div>' +
+
+      '<button type="submit" class="btn btn-primary btn-full">' + esc(t('authCreateAccountBtn')) + '</button>' +
+      '</form>' +
+      '<div class="banner banner-info" style="margin:14px 0 0">' + esc(t('authDevicePrivacyNote')) + '</div>' +
+      '</div>';
+
+    bindAuthHeaderBar();
+    bindPasswordToggle('reg-pass-toggle', 'reg-password');
+    bindPasswordToggle('reg-confirm-toggle', 'reg-confirm');
+
+    document.getElementById('auth-register-form').addEventListener('submit', function (evt) {
+      evt.preventDefault();
+      var res = Auth.registerOwner(state, {
+        fullName: document.getElementById('reg-fullname').value,
+        shopName: document.getElementById('reg-shopname').value,
+        username: document.getElementById('reg-username').value,
+        password: document.getElementById('reg-password').value,
+        confirmPassword: document.getElementById('reg-confirm').value
+      });
+      if (!res.ok) {
+        showToast(locErr(res.error), 'error');
+        return;
+      }
+      Auth.setSessionUnlocked(res.state, true);
+      commitState(res.state).then(function () {
+        showToast(t('authToastRegistered', { name: res.owner.fullName }), 'success');
+        render();
+        if (!state.settings.initialized) {
+          openWelcomeModal();
+        }
+      });
+    });
+  }
+
+  function renderAuthLogin(container) {
+    container.innerHTML =
+      '<div class="auth-card">' +
+      renderAuthHeaderBar() +
+      '<h1 class="page-title" style="margin-bottom:4px">' + esc(t('authLoginTitle')) + '</h1>' +
+      '<p class="page-subtitle" style="margin-bottom:16px">' + esc(t('authLoginSubtitle')) + '</p>' +
+
+      '<form id="auth-login-form" novalidate>' +
+      '<div class="form-group">' +
+      '<label class="form-label" for="login-username">' + esc(t('authUsernameLabel')) + '</label>' +
+      '<input id="login-username" type="text" class="input" autocomplete="username" placeholder="' + esc(t('authUsernamePlaceholder')) + '" />' +
+      '</div>' +
+
+      '<div class="form-group">' +
+      '<label class="form-label" for="login-password">' + esc(t('authPasswordLabel')) + '</label>' +
+      '<div class="password-wrap">' +
+      '<input id="login-password" type="password" class="input" autocomplete="current-password" />' +
+      '<button type="button" class="password-toggle-btn" id="login-pass-toggle">' + esc(t('authShowPass')) + '</button>' +
+      '</div></div>' +
+
+      '<button type="submit" class="btn btn-primary btn-full">' + esc(t('authLoginBtn')) + '</button>' +
+      '</form>' +
+
+      '<div style="display:flex;justify-content:center;margin-top:10px">' +
+      '<button type="button" class="link-btn" id="auth-forgot-btn">' + esc(t('authForgotLink')) + '</button>' +
+      '</div>' +
+      '</div>';
+
+    bindAuthHeaderBar();
+    bindPasswordToggle('login-pass-toggle', 'login-password');
+
+    document.getElementById('auth-login-form').addEventListener('submit', function (evt) {
+      evt.preventDefault();
+      var res = Auth.verifyLogin(state, {
+        username: document.getElementById('login-username').value,
+        password: document.getElementById('login-password').value
+      });
+      if (!res.ok) {
+        showToast(locErr(res.error), 'error');
+        return;
+      }
+      Auth.setSessionUnlocked(state, true);
+      showToast(t('authToastLoggedIn', { name: res.owner.fullName }), 'success');
+      render();
+      if (!state.settings.initialized) {
+        openWelcomeModal();
+      }
+    });
+
+    document.getElementById('auth-forgot-btn').addEventListener('click', function () {
+      var html =
+        '<p style="margin-top:0">' + esc(t('authForgotBody')) + '</p>' +
+        '<div class="banner banner-warn">' + esc(t('authForgotResetHint')) + '</div>' +
+        '<div class="modal-actions">' +
+        '<button type="button" class="btn btn-secondary" id="forgot-close-btn">' + esc(t('cancel')) + '</button>' +
+        '<button type="button" class="btn btn-danger" id="forgot-reset-btn">' + esc(t('authResetAllBtn')) + '</button>' +
+        '</div>';
+      openModal(t('authForgotTitle'), html);
+      document.getElementById('forgot-close-btn').addEventListener('click', closeModal);
+      document.getElementById('forgot-reset-btn').addEventListener('click', function () {
+        confirmDialog({
+          title: t('authResetConfirmTitle'),
+          message: t('authResetConfirmMsg'),
+          confirmText: t('authResetConfirmBtn'),
+          danger: true,
+          onConfirm: function () {
+            Auth.setSessionUnlocked(state, false);
+            var fresh = Ledger.createEmptyState({
+              settings: {
+                language: lang(),
+                theme: state.settings.theme
+              }
+            });
+            commitState(fresh).then(function () {
+              ui.sellCart = [];
+              ui.route = 'home';
+              showToast(t('authToastResetDone'), 'success');
+              render();
+            });
+          }
+        });
+      });
+    });
+  }
+
+  function openChangePasswordModal() {
+    var html =
+      '<div class="form-group">' +
+      '<label class="form-label" for="cp-current">' + esc(t('currentPasswordLabel')) + '</label>' +
+      '<input id="cp-current" type="password" class="input" autocomplete="current-password" />' +
+      '</div>' +
+      '<div class="form-group">' +
+      '<label class="form-label" for="cp-new">' + esc(t('newPasswordLabel')) + '</label>' +
+      '<input id="cp-new" type="password" class="input" autocomplete="new-password" />' +
+      '</div>' +
+      '<div class="form-group">' +
+      '<label class="form-label" for="cp-confirm">' + esc(t('confirmNewPasswordLabel')) + '</label>' +
+      '<input id="cp-confirm" type="password" class="input" autocomplete="new-password" />' +
+      '</div>' +
+      '<div class="modal-actions">' +
+      '<button type="button" class="btn btn-secondary" id="cp-cancel">' + esc(t('cancel')) + '</button>' +
+      '<button type="button" class="btn btn-primary" id="cp-save">' + esc(t('save')) + '</button>' +
+      '</div>';
+
+    openModal(t('changePasswordTitle'), html);
+    document.getElementById('cp-cancel').addEventListener('click', closeModal);
+    document.getElementById('cp-save').addEventListener('click', function () {
+      var res = Auth.changePassword(state, {
+        currentPassword: document.getElementById('cp-current').value,
+        newPassword: document.getElementById('cp-new').value,
+        confirmPassword: document.getElementById('cp-confirm').value
+      });
+      if (!res.ok) {
+        showToast(locErr(res.error), 'error');
+        return;
+      }
+      commitState(res.state).then(function () {
+        closeModal();
+        showToast(t('toastPasswordChanged'), 'success');
+      });
+    });
   }
 
   function render() {
     applyThemeAndLocale();
-    updateNavHighlight();
 
+    var appShell = document.getElementById('app');
     var main = document.getElementById('main-content');
     if (!main) return;
+
+    if (!Auth.hasOwnerAccount(state)) {
+      if (appShell) appShell.classList.add('auth-mode');
+      renderAuthRegister(main);
+      return;
+    }
+
+    if (!Auth.isSessionUnlocked(state)) {
+      if (appShell) appShell.classList.add('auth-mode');
+      renderAuthLogin(main);
+      return;
+    }
+
+    if (appShell) appShell.classList.remove('auth-mode');
+    updateNavHighlight();
 
     if (ui.route === 'home') renderHome(main);
     else if (ui.route === 'sell') renderSell(main);
@@ -2470,15 +2802,9 @@
   function boot() {
     initNavIconsAndListeners();
     Storage.loadState().then(function (loaded) {
-      if (loaded) {
-        state = loaded;
-        render();
-        if (!state.settings.initialized) {
-          openWelcomeModal();
-        }
-      } else {
-        state = Ledger.createEmptyState();
-        render();
+      state = loaded || Ledger.createEmptyState();
+      render();
+      if (Auth.hasOwnerAccount(state) && Auth.isSessionUnlocked(state) && !state.settings.initialized) {
         openWelcomeModal();
       }
     });

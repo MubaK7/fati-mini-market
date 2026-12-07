@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const XLSX = require('xlsx');
 
 const Ledger = require('../js/ledger.js');
+const Auth = require('../js/auth.js');
 const DemoData = require('../js/demo-data.js');
 const Excel = require('../js/excel.js');
 const I18n = require('../js/i18n.js');
@@ -248,5 +249,48 @@ describe('Fati Mini-Market ledger & business rules', () => {
     assert.equal(I18n.t('am', 'nLeft', { count: 4 }), '4 ቀርቷል');
     assert.match(I18n.localizeMessage('am', 'Only 3 Sugar (1kg) left in stock.'), /3 Sugar \(1kg\)/);
     assert.equal(Ledger.createEmptyState().settings.language, 'en');
+  });
+
+  it('16. Owner registration, login verification, and password change', () => {
+    let state = Ledger.createEmptyState();
+    assert.equal(Auth.hasOwnerAccount(state), false);
+
+    // Mismatched password refused
+    const badReg = Auth.registerOwner(state, {
+      fullName: 'Fati Kemal',
+      shopName: 'Fati Mini-Market',
+      username: '0911223344',
+      password: '1234',
+      confirmPassword: '9999'
+    });
+    assert.equal(badReg.ok, false);
+
+    // Valid registration
+    const reg = Auth.registerOwner(state, {
+      fullName: 'Fati Kemal',
+      shopName: 'Fati Mini-Market',
+      username: ' 0911 223 344 ',
+      password: 'secret12',
+      confirmPassword: 'secret12'
+    });
+    assert.equal(reg.ok, true);
+    state = reg.state;
+    assert.equal(Auth.hasOwnerAccount(state), true);
+
+    // Wrong password refused
+    assert.equal(Auth.verifyLogin(state, { username: '0911223344', password: 'wrong' }).ok, false);
+
+    // Correct login succeeds (normalized spaces/case)
+    assert.equal(Auth.verifyLogin(state, { username: '0911223344', password: 'secret12' }).ok, true);
+
+    // Change password
+    const cpBad = Auth.changePassword(state, { currentPassword: 'wrong', newPassword: 'abcd', confirmPassword: 'abcd' });
+    assert.equal(cpBad.ok, false);
+
+    const cpOk = Auth.changePassword(state, { currentPassword: 'secret12', newPassword: 'newpass9', confirmPassword: 'newpass9' });
+    assert.equal(cpOk.ok, true);
+    state = cpOk.state;
+    assert.equal(Auth.verifyLogin(state, { username: '0911223344', password: 'secret12' }).ok, false);
+    assert.equal(Auth.verifyLogin(state, { username: '0911223344', password: 'newpass9' }).ok, true);
   });
 });

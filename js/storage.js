@@ -91,6 +91,7 @@
     var merged = {
       version: 1,
       settings: Object.assign({}, base.settings, raw.settings || {}),
+      auth: raw.auth && typeof raw.auth === 'object' ? { owner: raw.auth.owner || null } : { owner: null },
       categories: Array.isArray(raw.categories) ? raw.categories : [],
       products: Array.isArray(raw.products) ? raw.products : [],
       batches: Array.isArray(raw.batches) ? raw.batches : [],

@@ -172,6 +172,9 @@
         lastBackupAt: null,
         backupReminderDismissedAt: null
       },
+      auth: {
+        owner: null
+      },
       categories: [],
       products: [],
       batches: [],
