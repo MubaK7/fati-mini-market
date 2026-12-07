@@ -293,4 +293,49 @@ describe('Fati Mini-Market ledger & business rules', () => {
     assert.equal(Auth.verifyLogin(state, { username: '0911223344', password: 'secret12' }).ok, false);
     assert.equal(Auth.verifyLogin(state, { username: '0911223344', password: 'newpass9' }).ok, true);
   });
+
+  it('17. Multi-user accounts: multiple users can register, log in, and be removed independently', () => {
+    let accounts = Auth.createEmptyAccounts();
+
+    const r1 = Auth.registerUser(accounts, {
+      fullName: 'Fati Kemal',
+      shopName: 'Fati Mini-Market',
+      username: '0911001100',
+      password: 'pass1',
+      confirmPassword: 'pass1'
+    });
+    assert.equal(r1.ok, true);
+    accounts = r1.accounts;
+
+    // Duplicate username rejected
+    const dup = Auth.registerUser(accounts, {
+      fullName: 'Other User',
+      shopName: 'Other Shop',
+      username: '0911 001 100',
+      password: 'pass2',
+      confirmPassword: 'pass2'
+    });
+    assert.equal(dup.ok, false);
+
+    // Second user succeeds
+    const r2 = Auth.registerUser(accounts, {
+      fullName: 'Abebe Bikila',
+      shopName: 'Abebe Kiosk',
+      username: 'abebe',
+      password: 'pass2',
+      confirmPassword: 'pass2'
+    });
+    assert.equal(r2.ok, true);
+    accounts = r2.accounts;
+    assert.equal(accounts.users.length, 2);
+
+    assert.equal(Auth.verifyUserLogin(accounts, { username: '0911001100', password: 'pass1' }).user.id, r1.user.id);
+    assert.equal(Auth.verifyUserLogin(accounts, { username: 'ABEBE', password: 'pass2' }).user.id, r2.user.id);
+    assert.equal(Auth.verifyUserLogin(accounts, { username: 'abebe', password: 'pass1' }).ok, false);
+
+    // Removing user 1 leaves user 2 intact
+    accounts = Auth.removeUser(accounts, r1.user.id);
+    assert.equal(accounts.users.length, 1);
+    assert.equal(Auth.verifyUserLogin(accounts, { username: 'abebe', password: 'pass2' }).ok, true);
+  });
 });

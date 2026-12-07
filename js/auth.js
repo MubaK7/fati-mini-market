@@ -115,11 +115,11 @@
       .toLowerCase();
   }
 
-  function hasOwnerAccount(state) {
-    return Boolean(state && state.auth && state.auth.owner && state.auth.owner.passwordHash);
+  function createEmptyAccounts() {
+    return { version: 2, users: [] };
   }
 
-  function registerOwner(state, input) {
+  function validateRegistrationFields(input) {
     var fullName = Ledger.cleanLabel(input && input.fullName);
     var shopName = Ledger.cleanLabel(input && input.shopName);
     var usernameDisplay = Ledger.cleanLabel(input && input.username);
@@ -143,26 +143,46 @@
       return { ok: false, error: 'Passwords do not match. Please type the same password twice.' };
     }
 
-    var salt = generateSalt();
-    var next = Ledger.clone(state);
-    next.settings.shopName = shopName;
-    next.auth = {
-      owner: {
-        id: Ledger.createId('owner'),
-        fullName: fullName,
-        usernameDisplay: usernameDisplay,
-        usernameNorm: usernameNorm,
-        salt: salt,
-        passwordHash: hashPassword(password, salt),
-        createdAt: new Date().toISOString()
-      }
+    return {
+      ok: true,
+      fullName: fullName,
+      shopName: shopName,
+      usernameDisplay: usernameDisplay,
+      usernameNorm: usernameNorm,
+      password: password
     };
-
-    return { ok: true, state: next, owner: next.auth.owner };
   }
 
-  function verifyLogin(state, input) {
-    if (!hasOwnerAccount(state)) {
+  function registerUser(accounts, input) {
+    var base = accounts && Array.isArray(accounts.users) ? Ledger.clone(accounts) : createEmptyAccounts();
+    var check = validateRegistrationFields(input);
+    if (!check.ok) return check;
+
+    for (var i = 0; i < base.users.length; i++) {
+      if (base.users[i].usernameNorm === check.usernameNorm) {
+        return { ok: false, error: 'An account with this phone number or username already exists. Please log in instead.' };
+      }
+    }
+
+    var salt = generateSalt();
+    var user = {
+      id: (input && input.id) || Ledger.createId('user'),
+      fullName: check.fullName,
+      shopName: check.shopName,
+      usernameDisplay: check.usernameDisplay,
+      usernameNorm: check.usernameNorm,
+      salt: salt,
+      passwordHash: hashPassword(check.password, salt),
+      createdAt: new Date().toISOString()
+    };
+    base.users.push(user);
+
+    return { ok: true, accounts: base, user: user };
+  }
+
+  function verifyUserLogin(accounts, input) {
+    var list = (accounts && accounts.users) || [];
+    if (list.length === 0) {
       return { ok: false, error: 'No account is registered on this device yet.' };
     }
     var usernameNorm = normalizeUsername(input && input.username);
@@ -171,24 +191,40 @@
       return { ok: false, error: 'Please enter your phone/username and password.' };
     }
 
-    var owner = state.auth.owner;
-    var computed = hashPassword(password, owner.salt);
-    if (usernameNorm !== owner.usernameNorm || computed !== owner.passwordHash) {
+    var matchedUser = null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].usernameNorm === usernameNorm) {
+        matchedUser = list[i];
+        break;
+      }
+    }
+    if (!matchedUser) {
       return { ok: false, error: 'Wrong phone/username or password. Please try again.' };
     }
-    return { ok: true, owner: owner };
+    var computed = hashPassword(password, matchedUser.salt);
+    if (computed !== matchedUser.passwordHash) {
+      return { ok: false, error: 'Wrong phone/username or password. Please try again.' };
+    }
+    return { ok: true, user: matchedUser };
   }
 
-  function changePassword(state, input) {
-    if (!hasOwnerAccount(state)) {
-      return { ok: false, error: 'No account is registered yet.' };
+  function changeUserPassword(accounts, userId, input) {
+    var base = accounts && Array.isArray(accounts.users) ? Ledger.clone(accounts) : createEmptyAccounts();
+    var user = null;
+    for (var i = 0; i < base.users.length; i++) {
+      if (base.users[i].id === userId) {
+        user = base.users[i];
+        break;
+      }
+    }
+    if (!user) {
+      return { ok: false, error: 'Account not found.' };
     }
     var currentPassword = String((input && input.currentPassword) || '');
     var newPassword = String((input && input.newPassword) || '');
     var confirmPassword = String((input && input.confirmPassword) || '');
 
-    var owner = state.auth.owner;
-    if (hashPassword(currentPassword, owner.salt) !== owner.passwordHash) {
+    if (hashPassword(currentPassword, user.salt) !== user.passwordHash) {
       return { ok: false, error: 'Current password is wrong.' };
     }
     if (newPassword.length < 4) {
@@ -198,27 +234,48 @@
       return { ok: false, error: 'New passwords do not match.' };
     }
 
-    var next = Ledger.clone(state);
     var newSalt = generateSalt();
-    next.auth.owner.salt = newSalt;
-    next.auth.owner.passwordHash = hashPassword(newPassword, newSalt);
-    next.auth.owner.updatedAt = new Date().toISOString();
-    return { ok: true, state: next };
+    user.salt = newSalt;
+    user.passwordHash = hashPassword(newPassword, newSalt);
+    user.updatedAt = new Date().toISOString();
+    return { ok: true, accounts: base, user: user };
   }
 
-  function isSessionUnlocked(state) {
-    if (!hasOwnerAccount(state)) return false;
+  function findUserByUsername(accounts, username) {
+    var norm = normalizeUsername(username);
+    var list = (accounts && accounts.users) || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].usernameNorm === norm) return list[i];
+    }
+    return null;
+  }
+
+  function findUserById(accounts, userId) {
+    var list = (accounts && accounts.users) || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === userId) return list[i];
+    }
+    return null;
+  }
+
+  function removeUser(accounts, userId) {
+    var base = accounts && Array.isArray(accounts.users) ? Ledger.clone(accounts) : createEmptyAccounts();
+    base.users = base.users.filter(function (u) { return u.id !== userId; });
+    return base;
+  }
+
+  function getSessionUserId() {
     try {
-      return sessionStorage.getItem(SESSION_KEY) === state.auth.owner.id;
+      return sessionStorage.getItem(SESSION_KEY) || null;
     } catch (e) {
-      return false;
+      return null;
     }
   }
 
-  function setSessionUnlocked(state, unlocked) {
+  function setSessionUserId(userId) {
     try {
-      if (unlocked && hasOwnerAccount(state)) {
-        sessionStorage.setItem(SESSION_KEY, state.auth.owner.id);
+      if (userId) {
+        sessionStorage.setItem(SESSION_KEY, userId);
       } else {
         sessionStorage.removeItem(SESSION_KEY);
       }
@@ -227,13 +284,55 @@
     }
   }
 
+  // Backward-compatible single-state helpers
+  function hasOwnerAccount(state) {
+    return Boolean(state && state.auth && state.auth.owner && state.auth.owner.passwordHash);
+  }
+
+  function registerOwner(state, input) {
+    var reg = registerUser(createEmptyAccounts(), input);
+    if (!reg.ok) return reg;
+    var next = Ledger.clone(state);
+    next.settings.shopName = reg.user.shopName;
+    next.auth = { owner: reg.user };
+    return { ok: true, state: next, owner: reg.user };
+  }
+
+  function verifyLogin(state, input) {
+    if (!hasOwnerAccount(state)) {
+      return { ok: false, error: 'No account is registered on this device yet.' };
+    }
+    var res = verifyUserLogin({ users: [state.auth.owner] }, input);
+    if (!res.ok) return res;
+    return { ok: true, owner: res.user };
+  }
+
+  function changePassword(state, input) {
+    if (!hasOwnerAccount(state)) {
+      return { ok: false, error: 'No account is registered yet.' };
+    }
+    var res = changeUserPassword({ users: [state.auth.owner] }, state.auth.owner.id, input);
+    if (!res.ok) return res;
+    var next = Ledger.clone(state);
+    next.auth.owner = res.user;
+    return { ok: true, state: next };
+  }
+
   return {
     sha256Hex: sha256Hex,
+    normalizeUsername: normalizeUsername,
+    createEmptyAccounts: createEmptyAccounts,
+    registerUser: registerUser,
+    verifyUserLogin: verifyUserLogin,
+    changeUserPassword: changeUserPassword,
+    findUserByUsername: findUserByUsername,
+    findUserById: findUserById,
+    removeUser: removeUser,
+    getSessionUserId: getSessionUserId,
+    setSessionUserId: setSessionUserId,
     hasOwnerAccount: hasOwnerAccount,
     registerOwner: registerOwner,
     verifyLogin: verifyLogin,
-    changePassword: changePassword,
-    isSessionUnlocked: isSessionUnlocked,
-    setSessionUnlocked: setSessionUnlocked
+    changePassword: changePassword
   };
 });

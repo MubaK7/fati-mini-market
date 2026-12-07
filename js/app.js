@@ -17,10 +17,31 @@
     search: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>'
   };
 
+  var accounts = Auth.createEmptyAccounts();
+  var currentUserId = null;
+  var legacyUnclaimedState = null;
   var state = Ledger.createEmptyState();
+
+  function loadUiPrefs() {
+    try {
+      var raw = localStorage.getItem('fati_ui_prefs_v1');
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveUiPrefs(language, theme) {
+    try {
+      localStorage.setItem('fati_ui_prefs_v1', JSON.stringify({ language: language, theme: theme }));
+    } catch (e) {
+      // ignore
+    }
+  }
 
   var ui = {
     route: 'home',
+    authTab: 'login', // 'login' | 'register'
     sellTab: 'new',
     sellSearch: '',
     sellCategory: 'all',
@@ -154,8 +175,22 @@
 
   function commitState(nextState) {
     state = nextState;
+    saveUiPrefs(state.settings.language, state.settings.theme);
     applyThemeAndLocale();
-    return Storage.saveState(state);
+    if (!currentUserId) {
+      return Promise.resolve();
+    }
+    var user = Auth.findUserById(accounts, currentUserId);
+    var accountsChanged = false;
+    if (user && state.settings.shopName && user.shopName !== state.settings.shopName) {
+      user.shopName = state.settings.shopName;
+      accountsChanged = true;
+    }
+    var saveShop = Storage.saveUserState(currentUserId, state);
+    if (accountsChanged) {
+      return Promise.all([saveShop, Storage.saveAccounts(accounts)]);
+    }
+    return saveShop;
   }
 
   function navigate(route, opts) {
@@ -2420,10 +2455,10 @@
             confirmText: t('restoreConfirmBtn'),
             danger: true,
             onConfirm: function () {
-              if (!Auth.hasOwnerAccount(check.state) && Auth.hasOwnerAccount(state)) {
-                check.state.auth = Ledger.clone(state.auth);
+              var activeUser = Auth.findUserById(accounts, currentUserId);
+              if (activeUser) {
+                check.state.auth = { owner: Ledger.clone(activeUser) };
               }
-              Auth.setSessionUnlocked(check.state, true);
               commitState(check.state).then(function () {
                 ui.sellCart = [];
                 showToast(t('toastBackupRestored'), 'success');
@@ -2482,9 +2517,18 @@
   }
 
   function lockShopSession() {
-    Auth.setSessionUnlocked(state, false);
+    Auth.setSessionUserId(null);
+    currentUserId = null;
+    var prefs = loadUiPrefs();
+    state = Ledger.createEmptyState({
+      settings: {
+        language: prefs.language === 'am' ? 'am' : lang(),
+        theme: prefs.theme === 'dark' ? 'dark' : state.settings.theme
+      }
+    });
     ui.sellCart = [];
     ui.route = 'home';
+    ui.authTab = 'login';
     showToast(t('authToastLocked'), 'success');
     render();
   }
@@ -2512,13 +2556,17 @@
       '<div class="auth-brand">' +
       '<div class="auth-brand-mark" aria-hidden="true">FM</div>' +
       '<div>' +
-      '<div class="brand-title">' + esc(state.settings.shopName || t('appTitleDefault')) + '</div>' +
+      '<div class="brand-title">' + esc(t('appTitleDefault')) + '</div>' +
       '<div class="brand-sub">' + esc(t('dailyShopTracker')) + '</div>' +
       '</div></div>' +
       '<div class="header-actions">' +
       '<button type="button" class="icon-btn" id="auth-lang-btn" style="font-size:0.9rem;font-weight:700" aria-label="' + esc(langAria) + '">' + esc(langNextShort) + '</button>' +
       '<button type="button" class="icon-btn" id="auth-theme-btn" aria-label="' + esc(themeLabel) + '">' + themeIcon + '</button>' +
-      '</div></div>'
+      '</div></div>' +
+      '<div class="sub-tabs" style="margin-bottom:14px">' +
+      '<button type="button" class="sub-tab-btn ' + (ui.authTab === 'login' ? 'active' : '') + '" data-auth-tab="login">' + esc(t('authTabLogin')) + '</button>' +
+      '<button type="button" class="sub-tab-btn ' + (ui.authTab === 'register' ? 'active' : '') + '" data-auth-tab="register">' + esc(t('authTabRegister')) + '</button>' +
+      '</div>'
     );
   }
 
@@ -2527,16 +2575,23 @@
     var themeBtn = document.getElementById('auth-theme-btn');
     if (langBtn) {
       langBtn.addEventListener('click', function () {
-        var next = Ledger.clone(state);
-        next.settings.language = lang() === 'am' ? 'en' : 'am';
-        commitState(next).then(render);
+        state.settings.language = lang() === 'am' ? 'en' : 'am';
+        saveUiPrefs(state.settings.language, state.settings.theme);
+        render();
       });
     }
     if (themeBtn) {
       themeBtn.addEventListener('click', function () {
-        var next = Ledger.clone(state);
-        next.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
-        commitState(next).then(render);
+        state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
+        saveUiPrefs(state.settings.language, state.settings.theme);
+        render();
+      });
+    }
+    var authTabs = document.querySelectorAll('[data-auth-tab]');
+    for (var i = 0; i < authTabs.length; i++) {
+      authTabs[i].addEventListener('click', function () {
+        ui.authTab = this.getAttribute('data-auth-tab');
+        render();
       });
     }
   }
@@ -2547,7 +2602,7 @@
       renderAuthHeaderBar() +
       '<h1 class="page-title" style="margin-bottom:4px">' + esc(t('authRegisterTitle')) + '</h1>' +
       '<p class="page-subtitle" style="margin-bottom:14px">' + esc(t('authRegisterSubtitle')) + '</p>' +
-      (state.settings.initialized
+      (legacyUnclaimedState && legacyUnclaimedState.settings.initialized
         ? '<div class="banner banner-info">' + esc(t('authExistingProtectNote')) + '</div>'
         : '') +
       '<form id="auth-register-form" novalidate>' +
@@ -2558,7 +2613,7 @@
 
       '<div class="form-group">' +
       '<label class="form-label" for="reg-shopname">' + esc(t('shopNameLabel')) + '</label>' +
-      '<input id="reg-shopname" type="text" class="input" value="' + esc(state.settings.shopName || t('appTitleDefault')) + '" />' +
+      '<input id="reg-shopname" type="text" class="input" value="' + esc(t('appTitleDefault')) + '" />' +
       '</div>' +
 
       '<div class="form-group">' +
@@ -2582,16 +2637,24 @@
 
       '<button type="submit" class="btn btn-primary btn-full">' + esc(t('authCreateAccountBtn')) + '</button>' +
       '</form>' +
-      '<div class="banner banner-info" style="margin:14px 0 0">' + esc(t('authDevicePrivacyNote')) + '</div>' +
+      '<div style="display:flex;justify-content:center;margin-top:8px">' +
+      '<button type="button" class="link-btn" id="go-login-link">' + esc(t('authSwitchToLogin')) + '</button>' +
+      '</div>' +
+      '<div class="banner banner-info" style="margin:10px 0 0">' + esc(t('authDevicePrivacyNote')) + '</div>' +
       '</div>';
 
     bindAuthHeaderBar();
     bindPasswordToggle('reg-pass-toggle', 'reg-password');
     bindPasswordToggle('reg-confirm-toggle', 'reg-confirm');
 
+    document.getElementById('go-login-link').addEventListener('click', function () {
+      ui.authTab = 'login';
+      render();
+    });
+
     document.getElementById('auth-register-form').addEventListener('submit', function (evt) {
       evt.preventDefault();
-      var res = Auth.registerOwner(state, {
+      var res = Auth.registerUser(accounts, {
         fullName: document.getElementById('reg-fullname').value,
         shopName: document.getElementById('reg-shopname').value,
         username: document.getElementById('reg-username').value,
@@ -2602,10 +2665,36 @@
         showToast(locErr(res.error), 'error');
         return;
       }
-      Auth.setSessionUnlocked(res.state, false);
-      ui.justRegistered = true;
-      ui.prefillLoginUsername = res.owner.usernameDisplay;
-      commitState(res.state).then(function () {
+
+      accounts = res.accounts;
+      var newUserState;
+      var claimLegacy = Boolean(legacyUnclaimedState);
+      if (claimLegacy) {
+        newUserState = Ledger.clone(legacyUnclaimedState);
+        newUserState.settings.shopName = res.user.shopName;
+        newUserState.settings.language = lang();
+        newUserState.settings.theme = state.settings.theme;
+      } else {
+        newUserState = Ledger.createEmptyState({
+          settings: {
+            shopName: res.user.shopName,
+            language: lang(),
+            theme: state.settings.theme
+          }
+        });
+      }
+      newUserState.auth = { owner: res.user };
+
+      Promise.all([
+        Storage.saveAccounts(accounts),
+        Storage.saveUserState(res.user.id, newUserState),
+        claimLegacy ? Storage.clearLegacyUnclaimedState() : Promise.resolve()
+      ]).then(function () {
+        legacyUnclaimedState = null;
+        ui.justRegistered = true;
+        ui.justRegisteredName = res.user.fullName;
+        ui.prefillLoginUsername = res.user.usernameDisplay;
+        ui.authTab = 'login';
         showToast(t('authToastRegistered'), 'success');
         render();
       });
@@ -2613,8 +2702,8 @@
   }
 
   function renderAuthLogin(container) {
-    var registeredBanner = ui.justRegistered && state.auth && state.auth.owner
-      ? '<div class="banner banner-success">' + esc(t('authRegisteredBanner', { name: state.auth.owner.fullName })) + '</div>'
+    var registeredBanner = ui.justRegistered
+      ? '<div class="banner banner-success">' + esc(t('authRegisteredBanner', { name: ui.justRegisteredName || '' })) + '</div>'
       : '';
     var prefillUser = ui.prefillLoginUsername || '';
 
@@ -2641,17 +2730,26 @@
       '<button type="submit" class="btn btn-primary btn-full">' + esc(t('authLoginBtn')) + '</button>' +
       '</form>' +
 
-      '<div style="display:flex;justify-content:center;margin-top:10px">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-top:10px">' +
+      '<button type="button" class="link-btn" id="go-register-link">' + esc(t('authSwitchToRegister')) + '</button>' +
       '<button type="button" class="link-btn" id="auth-forgot-btn">' + esc(t('authForgotLink')) + '</button>' +
       '</div>' +
+      (accounts.users.length > 0
+        ? '<p class="form-hint" style="margin:8px 0 0;text-align:center">' + esc(t('authUsersCountNote', { count: accounts.users.length })) + '</p>'
+        : '') +
       '</div>';
 
     bindAuthHeaderBar();
     bindPasswordToggle('login-pass-toggle', 'login-password');
 
+    document.getElementById('go-register-link').addEventListener('click', function () {
+      ui.authTab = 'register';
+      render();
+    });
+
     document.getElementById('auth-login-form').addEventListener('submit', function (evt) {
       evt.preventDefault();
-      var res = Auth.verifyLogin(state, {
+      var res = Auth.verifyUserLogin(accounts, {
         username: document.getElementById('login-username').value,
         password: document.getElementById('login-password').value
       });
@@ -2659,20 +2757,39 @@
         showToast(locErr(res.error), 'error');
         return;
       }
-      Auth.setSessionUnlocked(state, true);
-      ui.justRegistered = false;
-      ui.prefillLoginUsername = '';
-      showToast(t('authToastLoggedIn', { name: res.owner.fullName }), 'success');
-      render();
-      if (!state.settings.initialized) {
-        openWelcomeModal();
-      }
+      var user = res.user;
+      Storage.loadUserState(user.id).then(function (loadedState) {
+        currentUserId = user.id;
+        Auth.setSessionUserId(user.id);
+        state = loadedState || Ledger.createEmptyState({
+          settings: {
+            shopName: user.shopName,
+            language: lang(),
+            theme: state.settings.theme
+          }
+        });
+        state.auth = { owner: user };
+        ui.justRegistered = false;
+        ui.justRegisteredName = '';
+        ui.prefillLoginUsername = '';
+        saveUiPrefs(state.settings.language, state.settings.theme);
+        showToast(t('authToastLoggedIn', { name: user.fullName }), 'success');
+        render();
+        if (!state.settings.initialized) {
+          openWelcomeModal();
+        }
+      });
     });
 
     document.getElementById('auth-forgot-btn').addEventListener('click', function () {
+      var typedUser = document.getElementById('login-username').value;
       var html =
         '<p style="margin-top:0">' + esc(t('authForgotBody')) + '</p>' +
         '<div class="banner banner-warn">' + esc(t('authForgotResetHint')) + '</div>' +
+        '<div class="form-group">' +
+        '<label class="form-label" for="forgot-username-input">' + esc(t('authForgotWhichAccount')) + '</label>' +
+        '<input id="forgot-username-input" type="text" class="input" value="' + esc(typedUser) + '" placeholder="' + esc(t('authUsernamePlaceholder')) + '" />' +
+        '</div>' +
         '<div class="modal-actions">' +
         '<button type="button" class="btn btn-secondary" id="forgot-close-btn">' + esc(t('cancel')) + '</button>' +
         '<button type="button" class="btn btn-danger" id="forgot-reset-btn">' + esc(t('authResetAllBtn')) + '</button>' +
@@ -2680,23 +2797,28 @@
       openModal(t('authForgotTitle'), html);
       document.getElementById('forgot-close-btn').addEventListener('click', closeModal);
       document.getElementById('forgot-reset-btn').addEventListener('click', function () {
+        var targetName = document.getElementById('forgot-username-input').value;
+        var targetUser = Auth.findUserByUsername(accounts, targetName);
+        if (!targetUser) {
+          showToast(t('authResetAccountMissing'), 'error');
+          return;
+        }
         confirmDialog({
-          title: t('authResetConfirmTitle'),
-          message: t('authResetConfirmMsg'),
+          title: t('authResetOneTitle'),
+          message: t('authResetOneMsg', { username: targetUser.usernameDisplay }),
           confirmText: t('authResetConfirmBtn'),
           danger: true,
           onConfirm: function () {
-            Auth.setSessionUnlocked(state, false);
-            var fresh = Ledger.createEmptyState({
-              settings: {
-                language: lang(),
-                theme: state.settings.theme
-              }
-            });
-            commitState(fresh).then(function () {
-              ui.sellCart = [];
-              ui.route = 'home';
-              showToast(t('authToastResetDone'), 'success');
+            accounts = Auth.removeUser(accounts, targetUser.id);
+            Promise.all([
+              Storage.saveAccounts(accounts),
+              Storage.deleteUserState(targetUser.id)
+            ]).then(function () {
+              Auth.setSessionUserId(null);
+              currentUserId = null;
+              ui.prefillLoginUsername = '';
+              ui.authTab = accounts.users.length > 0 ? 'login' : 'register';
+              showToast(t('authToastAccountRemoved'), 'success');
               render();
             });
           }
@@ -2727,7 +2849,7 @@
     openModal(t('changePasswordTitle'), html);
     document.getElementById('cp-cancel').addEventListener('click', closeModal);
     document.getElementById('cp-save').addEventListener('click', function () {
-      var res = Auth.changePassword(state, {
+      var res = Auth.changeUserPassword(accounts, currentUserId, {
         currentPassword: document.getElementById('cp-current').value,
         newPassword: document.getElementById('cp-new').value,
         confirmPassword: document.getElementById('cp-confirm').value
@@ -2736,7 +2858,12 @@
         showToast(locErr(res.error), 'error');
         return;
       }
-      commitState(res.state).then(function () {
+      accounts = res.accounts;
+      state.auth = { owner: res.user };
+      Promise.all([
+        Storage.saveAccounts(accounts),
+        Storage.saveUserState(currentUserId, state)
+      ]).then(function () {
         closeModal();
         showToast(t('toastPasswordChanged'), 'success');
       });
@@ -2750,15 +2877,13 @@
     var main = document.getElementById('main-content');
     if (!main) return;
 
-    if (!Auth.hasOwnerAccount(state)) {
+    if (!currentUserId || !Auth.findUserById(accounts, currentUserId)) {
       if (appShell) appShell.classList.add('auth-mode');
-      renderAuthRegister(main);
-      return;
-    }
-
-    if (!Auth.isSessionUnlocked(state)) {
-      if (appShell) appShell.classList.add('auth-mode');
-      renderAuthLogin(main);
+      if (ui.authTab === 'register') {
+        renderAuthRegister(main);
+      } else {
+        renderAuthLogin(main);
+      }
       return;
     }
 
@@ -2801,12 +2926,44 @@
 
   function boot() {
     initNavIconsAndListeners();
-    Storage.loadState().then(function (loaded) {
-      state = loaded || Ledger.createEmptyState();
-      render();
-      if (Auth.hasOwnerAccount(state) && Auth.isSessionUnlocked(state) && !state.settings.initialized) {
-        openWelcomeModal();
+    var prefs = loadUiPrefs();
+    Promise.all([
+      Storage.loadAccounts(),
+      Storage.loadLegacyUnclaimedState()
+    ]).then(function (results) {
+      accounts = results[0] || Auth.createEmptyAccounts();
+      legacyUnclaimedState = results[1] || null;
+      var sessUserId = Auth.getSessionUserId();
+      var sessUser = sessUserId ? Auth.findUserById(accounts, sessUserId) : null;
+
+      if (sessUser) {
+        currentUserId = sessUser.id;
+        return Storage.loadUserState(sessUser.id).then(function (loaded) {
+          state = loaded || Ledger.createEmptyState({
+            settings: {
+              shopName: sessUser.shopName,
+              language: prefs.language === 'am' ? 'am' : 'en',
+              theme: prefs.theme === 'dark' ? 'dark' : 'light'
+            }
+          });
+          state.auth = { owner: sessUser };
+          render();
+          if (!state.settings.initialized) {
+            openWelcomeModal();
+          }
+        });
       }
+
+      currentUserId = null;
+      state = Ledger.createEmptyState({
+        settings: {
+          language: prefs.language === 'am' ? 'am' : 'en',
+          theme: prefs.theme === 'dark' ? 'dark' : 'light'
+        }
+      });
+      ui.authTab = accounts.users.length > 0 ? 'login' : 'register';
+      render();
+      return Promise.resolve();
     });
   }
 

@@ -398,7 +398,17 @@
       currentPasswordLabel: 'Current password or PIN',
       newPasswordLabel: 'New password or PIN (4+ characters)',
       confirmNewPasswordLabel: 'Confirm new password or PIN',
-      toastPasswordChanged: 'Password updated.'
+      toastPasswordChanged: 'Password updated.',
+      authTabLogin: 'Log in',
+      authTabRegister: 'Register',
+      authSwitchToRegister: 'New user? Create an account',
+      authSwitchToLogin: 'Already have an account? Log in',
+      authUsersCountNote: '{count} shop account(s) on this device',
+      authForgotWhichAccount: 'Enter the phone number or username of the account you want to reset.',
+      authResetAccountMissing: 'No account found with that phone number or username on this device.',
+      authResetOneTitle: 'Remove this account & its shop data?',
+      authResetOneMsg: 'This removes only "{username}" and its shop records from this browser. Other users on this device are not touched.',
+      authToastAccountRemoved: 'Account cleared. You can register again.'
     },
 
     am: {
@@ -786,7 +796,17 @@
       currentPasswordLabel: 'የአሁኑ የይለፍ ቃል ወይም ፒን',
       newPasswordLabel: 'አዲስ የይለፍ ቃል ወይም ፒን (ቢያንስ 4)',
       confirmNewPasswordLabel: 'አዲሱን የይለፍ ቃል ያረጋግጡ',
-      toastPasswordChanged: 'የይለፍ ቃል ተቀይሯል።'
+      toastPasswordChanged: 'የይለፍ ቃል ተቀይሯል።',
+      authTabLogin: 'ግባ',
+      authTabRegister: 'ተመዝገብ',
+      authSwitchToRegister: 'አዲስ ተጠቃሚ ነዎት? መለያ ይፍጠሩ',
+      authSwitchToLogin: 'ቀድሞ መለያ አለዎት? ይግቡ',
+      authUsersCountNote: 'በዚህ መሣሪያ ላይ {count} የሱቅ መለያ(ዎች) አሉ',
+      authForgotWhichAccount: 'ዳግም ማስጀመር የሚፈልጉትን መለያ ስልክ ቁጥር ወይም መለያ ስም ያስገቡ።',
+      authResetAccountMissing: 'በዚህ መሣሪያ ላይ በዚህ ስልክ ቁጥር ወይም መለያ ስም የተመዘገበ መለያ የለም።',
+      authResetOneTitle: 'ይህን መለያና የሱቅ መረጃውን ያጥፉ?',
+      authResetOneMsg: 'ይህ "{username}" የሚለውን መለያ እና የሱቅ መዝገቦቹን ብቻ ከዚህ ብራውዘር ያስወግዳል። ሌሎች ተጠቃሚዎች አይነኩም።',
+      authToastAccountRemoved: 'መለያው ተሰርዟል። አሁን እንደገና መመዝገብ ይችላሉ።'
     }
   };
 
@@ -893,7 +913,9 @@
       'No account is registered yet.': 'ገና የተመዘገበ መለያ የለም።',
       'Current password is wrong.': 'የአሁኑ የይለፍ ቃል የተሳሳተ ነው።',
       'New password or PIN must be at least 4 characters.': 'አዲሱ የይለፍ ቃል ወይም ፒን ቢያንስ 4 ፊደል/ቁጥር መሆን አለበት።',
-      'New passwords do not match.': 'አዲሶቹ የይለፍ ቃሎች አይመሳሰሉም።'
+      'New passwords do not match.': 'አዲሶቹ የይለፍ ቃሎች አይመሳሰሉም።',
+      'An account with this phone number or username already exists. Please log in instead.': 'በዚህ ስልክ ቁጥር ወይም መለያ ስም የተመዘገበ መለያ ቀድሞውኑ አለ። እባክዎ ይግቡ።',
+      'Account not found.': 'መለያው አልተገኘም።'
     };
     if (exact[msg]) return exact[msg];
 

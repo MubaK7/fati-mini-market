@@ -4,8 +4,11 @@
   var DB_NAME = 'fati_mini_market_db';
   var DB_VERSION = 1;
   var STORE_NAME = 'shop_store';
-  var STATE_KEY = 'shop_state_v1';
-  var LS_KEY = 'fati_mini_market_state_v1';
+  var LEGACY_STATE_KEY = 'shop_state_v1';
+  var LEGACY_LS_KEY = 'fati_mini_market_state_v1';
+  var ACCOUNTS_KEY = 'fati_accounts_v2';
+  var USER_KEY_PREFIX = 'fati_shop_user_';
+  var LEGACY_UNCLAIMED_KEY = 'fati_legacy_unclaimed_v1';
 
   function openDb() {
     return new Promise(function (resolve, reject) {
@@ -65,22 +68,73 @@
     });
   }
 
-  function lsGet() {
+  function idbDelete(key) {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(STORE_NAME, 'readwrite');
+        var store = tx.objectStore(STORE_NAME);
+        var req = store.delete(key);
+        tx.oncomplete = function () {
+          db.close();
+          resolve();
+        };
+        tx.onerror = function () {
+          db.close();
+          reject(tx.error || req.error);
+        };
+      });
+    });
+  }
+
+  function lsGetKey(key) {
     try {
-      var raw = localStorage.getItem(LS_KEY);
+      var raw = localStorage.getItem(key);
       return raw ? JSON.parse(raw) : null;
     } catch (e) {
       return null;
     }
   }
 
-  function lsSet(state) {
+  function lsSetKey(key, val) {
     try {
-      localStorage.setItem(LS_KEY, JSON.stringify(state));
+      localStorage.setItem(key, JSON.stringify(val));
       return true;
     } catch (e) {
       return false;
     }
+  }
+
+  function lsRemoveKey(key) {
+    try {
+      localStorage.removeItem(key);
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  function getValue(key) {
+    return idbGet(key)
+      .then(function (data) {
+        if (data !== null && data !== undefined) return data;
+        return lsGetKey(key);
+      })
+      .catch(function () {
+        return lsGetKey(key);
+      });
+  }
+
+  function setValue(key, val) {
+    lsSetKey(key, val);
+    return idbSet(key, val).catch(function () {
+      return Promise.resolve();
+    });
+  }
+
+  function deleteValue(key) {
+    lsRemoveKey(key);
+    return idbDelete(key).catch(function () {
+      return Promise.resolve();
+    });
   }
 
   function normalizeLoadedState(raw) {
@@ -111,25 +165,79 @@
     return merged;
   }
 
-  function loadState() {
-    return idbGet(STATE_KEY)
+  function loadLegacyRaw() {
+    return idbGet(LEGACY_STATE_KEY)
       .then(function (data) {
-        if (data) return normalizeLoadedState(data);
-        var ls = lsGet();
-        return ls ? normalizeLoadedState(ls) : null;
+        if (data) return data;
+        return lsGetKey(LEGACY_LS_KEY);
       })
       .catch(function () {
-        var ls = lsGet();
-        return ls ? normalizeLoadedState(ls) : null;
+        return lsGetKey(LEGACY_LS_KEY);
       });
   }
 
-  function saveState(state) {
-    lsSet(state);
-    return idbSet(STATE_KEY, state).catch(function () {
-      // localStorage already attempted as fallback
-      return Promise.resolve();
+  function loadAccounts() {
+    var Auth = root.FatiAuth;
+    return getValue(ACCOUNTS_KEY).then(function (existing) {
+      if (existing && Array.isArray(existing.users)) {
+        return existing;
+      }
+      // First time on v2 multi-user storage: check if legacy single-user shop exists
+      return loadLegacyRaw().then(function (legacyRaw) {
+        var accounts = Auth.createEmptyAccounts();
+        var legacyState = legacyRaw ? normalizeLoadedState(legacyRaw) : null;
+        if (!legacyState) {
+          return setValue(ACCOUNTS_KEY, accounts).then(function () {
+            return accounts;
+          });
+        }
+        if (legacyState.auth && legacyState.auth.owner && legacyState.auth.owner.passwordHash) {
+          var owner = legacyState.auth.owner;
+          if (!owner.shopName) {
+            owner.shopName = legacyState.settings.shopName || 'Fati Mini-Market';
+          }
+          accounts.users.push(owner);
+          return setValue(USER_KEY_PREFIX + owner.id, legacyState)
+            .then(function () { return setValue(ACCOUNTS_KEY, accounts); })
+            .then(function () { return accounts; });
+        }
+        // Pre-auth shop data: park safely as unclaimed until first user registers
+        return setValue(LEGACY_UNCLAIMED_KEY, legacyState)
+          .then(function () { return setValue(ACCOUNTS_KEY, accounts); })
+          .then(function () { return accounts; });
+      });
     });
+  }
+
+  function saveAccounts(accounts) {
+    return setValue(ACCOUNTS_KEY, accounts);
+  }
+
+  function loadUserState(userId) {
+    if (!userId) return Promise.resolve(null);
+    return getValue(USER_KEY_PREFIX + userId).then(function (raw) {
+      return raw ? normalizeLoadedState(raw) : null;
+    });
+  }
+
+  function saveUserState(userId, state) {
+    if (!userId) return Promise.resolve();
+    return setValue(USER_KEY_PREFIX + userId, state);
+  }
+
+  function deleteUserState(userId) {
+    if (!userId) return Promise.resolve();
+    return deleteValue(USER_KEY_PREFIX + userId);
+  }
+
+  function loadLegacyUnclaimedState() {
+    return getValue(LEGACY_UNCLAIMED_KEY).then(function (raw) {
+      return raw ? normalizeLoadedState(raw) : null;
+    });
+  }
+
+  function clearLegacyUnclaimedState() {
+    return deleteValue(LEGACY_UNCLAIMED_KEY);
   }
 
   function validateBackupObject(obj) {
@@ -165,8 +273,13 @@
   }
 
   root.FatiStorage = {
-    loadState: loadState,
-    saveState: saveState,
+    loadAccounts: loadAccounts,
+    saveAccounts: saveAccounts,
+    loadUserState: loadUserState,
+    saveUserState: saveUserState,
+    deleteUserState: deleteUserState,
+    loadLegacyUnclaimedState: loadLegacyUnclaimedState,
+    clearLegacyUnclaimedState: clearLegacyUnclaimedState,
     validateBackupObject: validateBackupObject,
     buildBackupPayload: buildBackupPayload
   };
