@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1e4fa3" />
+  <title>Fati Mini-Market</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Desktop / Tablet Side Navigation -->
+    <aside class="side-nav" aria-label="Main menu">
+      <div class="side-brand">
+        <div class="brand-mark" aria-hidden="true">FM</div>
+        <div>
+          <div class="brand-title" id="side-shop-name">Fati Mini-Market</div>
+          <div class="brand-sub">Daily shop tracker</div>
+        </div>
+      </div>
+
+      <nav class="side-nav-links" id="side-nav-links">
+        <button type="button" class="nav-btn active" data-nav="home">
+          <span class="nav-icon" aria-hidden="true"></span>
+          <span>Home</span>
+        </button>
+        <button type="button" class="nav-btn" data-nav="sell">
+          <span class="nav-icon" aria-hidden="true"></span>
+          <span>Sell</span>
+        </button>
+        <button type="button" class="nav-btn" data-nav="buy">
+          <span class="nav-icon" aria-hidden="true"></span>
+          <span>Buy</span>
+        </button>
+        <button type="button" class="nav-btn" data-nav="stock">
+          <span class="nav-icon" aria-hidden="true"></span>
+          <span>Stock</span>
+        </button>
+        <button type="button" class="nav-btn" data-nav="more">
+          <span class="nav-icon" aria-hidden="true"></span>
+          <span>More</span>
+        </button>
+      </nav>
+
+      <div class="side-nav-footer">
+        <div class="side-sub-links">
+          <button type="button" class="side-sub-btn" data-nav="profit">Profit report</button>
+          <button type="button" class="side-sub-btn" data-nav="import">Import from Excel</button>
+          <button type="button" class="side-sub-btn" data-nav="settings">Settings &amp; Backup</button>
+        </div>
+        <div class="device-note-pill">Saved on this device only</div>
+      </div>
+    </aside>
+
+    <!-- Main Scrollable Viewport -->
+    <div class="main-column">
+      <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+      <main id="main-content" class="main-content" tabindex="-1"></main>
+    </div>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav class="bottom-nav" id="bottom-nav" aria-label="Bottom menu">
+      <button type="button" class="bottom-nav-btn active" data-nav="home">
+        <span class="nav-icon" aria-hidden="true"></span>
+        <span>Home</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-nav="sell">
+        <span class="nav-icon" aria-hidden="true"></span>
+        <span>Sell</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-nav="buy">
+        <span class="nav-icon" aria-hidden="true"></span>
+        <span>Buy</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-nav="stock">
+        <span class="nav-icon" aria-hidden="true"></span>
+        <span>Stock</span>
+      </button>
+      <button type="button" class="bottom-nav-btn" data-nav="more">
+        <span class="nav-icon" aria-hidden="true"></span>
+        <span>More</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Modal / Dialog Layer -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-sheet" id="modal-sheet">
+      <div class="modal-header">
+        <h2 id="modal-title" class="modal-title"></h2>
+        <button type="button" id="modal-close-btn" class="icon-btn" aria-label="Close dialog">&times;</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script defer src="lib/xlsx.full.min.js"></script>
+  <script defer src="js/i18n.js"></script>
+  <script defer src="js/ledger.js"></script>
+  <script defer src="js/demo-data.js"></script>
+  <script defer src="js/storage.js"></script>
+  <script defer src="js/excel.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
